@@ -109,6 +109,23 @@ let _client = Client::builder().proxy(proxy).build()?;
 
 `Client::builder().no_proxy()` отключает proxy из окружения и системных настроек. Асинхронный клиент предоставляет те же методы builder-а.
 
+### Дополнительные доверенные CA
+
+Добавьте доверенный CA (например, Russian Trusted Root CA; см. [инструкцию MOEX](https://www.moex.com/kak-sohranit-dostup-k-servisam-birzhi)):
+
+```rust,no_run
+use moex_client::blocking::Client;
+
+let pem = std::fs::read("trusted-root-ca.pem")?;
+let ca = reqwest::Certificate::from_pem(&pem)?;
+let client = Client::builder().tls_certs_merge([ca]).build()?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Доступно для blocking и async с `rustls-tls` (по умолчанию) или `native-tls`. Дополняет стандартное хранилище клиента, сохраняя проверки TLS и не меняя системное хранилище.
+
+При `.client(http)` настраивайте транспорт на передаваемом reqwest-клиенте: все настройки транспорта этого builder игнорируются независимо от порядка вызовов. Настройки ISS и ограничение частоты запросов продолжают применяться.
+
 ## Повторные попытки и ограничение частоты запросов
 
 `with_retry` повторяет транспортные операции согласно переданной политике:

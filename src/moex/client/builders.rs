@@ -15,6 +15,10 @@ macro_rules! builder_settings {
         }
 
         /// Передать готовый `reqwest`-клиент.
+        ///
+        /// Все настройки HTTP-транспорта этого builder-а (таймауты, заголовки, proxy и TLS)
+        /// игнорируются независимо от порядка вызовов. Задавайте их при создании передаваемого клиента.
+        /// Настройки ISS и ограничение частоты запросов продолжают применяться.
         pub fn client(mut self, client: $http_client) -> Self {
             self.client = Some(client);
             self
@@ -64,6 +68,21 @@ macro_rules! builder_settings {
         /// Отключить использование proxy из окружения и системных настроек.
         pub fn no_proxy(mut self) -> Self {
             self.http_client = self.http_client.no_proxy();
+            self
+        }
+
+        /// Добавить доверенные корневые CA к стандартному хранилищу этого HTTP-клиента.
+        ///
+        /// Повторные вызовы дополняют набор сертификатов. Проверки цепочки, имени сервера
+        /// и срока действия остаются включёнными. Системное хранилище не изменяется.
+        /// При переданном через [`Self::client`] клиенте настройка игнорируется.
+        /// Ошибки настройки TLS возвращаются из [`Self::build`].
+        #[cfg(any(feature = "rustls-tls", feature = "native-tls"))]
+        pub fn tls_certs_merge(
+            mut self,
+            certs: impl IntoIterator<Item = reqwest::Certificate>,
+        ) -> Self {
+            self.http_client = self.http_client.tls_certs_merge(certs);
             self
         }
 

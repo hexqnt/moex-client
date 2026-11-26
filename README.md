@@ -109,6 +109,23 @@ let _client = Client::builder().proxy(proxy).build()?;
 
 Use `Client::builder().no_proxy()` to ignore environment and system proxy settings. The asynchronous client exposes the same builder methods.
 
+### Additional trusted CA certificates
+
+Add a trusted CA (for example, Russian Trusted Root CA; see [MOEX's instructions](https://www.moex.com/kak-sohranit-dostup-k-servisam-birzhi)):
+
+```rust,no_run
+use moex_client::blocking::Client;
+
+let pem = std::fs::read("trusted-root-ca.pem")?;
+let ca = reqwest::Certificate::from_pem(&pem)?;
+let client = Client::builder().tls_certs_merge([ca]).build()?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Available for blocking and async with `rustls-tls` (default) or `native-tls`. Adds CA certificates to the client's standard trust store, preserving TLS verification and leaving the system trust store unchanged.
+
+With `.client(http)`, configure transport on that reqwest client: all transport settings on this builder are ignored regardless of call order. ISS settings and rate limiting still apply.
+
 ## Retries and rate limiting
 
 `with_retry` retries transport operations according to a caller-provided policy:
