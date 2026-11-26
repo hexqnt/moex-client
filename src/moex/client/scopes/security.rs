@@ -11,23 +11,12 @@ macro_rules! owned_market_security_scope {
             security: SecId => security,
         });
         impl<'a> $name<'a> {
-            /// Получить карточку текущего инструмента на уровне рынка.
-            pub $($asyncness)? fn info(&self) -> Result<Option<Security>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .market_security_info(&self.engine, &self.market, &self.security)
-                )
-            }
-
-            /// Получить доступные границы свечей (`candleborders`) по текущему инструменту.
-            pub $($asyncness)? fn candle_borders(&self) -> Result<Vec<CandleBorder>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .candle_borders(&self.engine, &self.market, &self.security)
-                )
-            }
+            scope_methods!($mode, [$($asyncness)?], [engine, market, security];
+                /// Получить карточку текущего инструмента на уровне рынка.
+                request info() -> Option<Security> = market_security_info;
+                /// Получить доступные границы свечей (`candleborders`) по текущему инструменту.
+                request candle_borders() -> Vec<CandleBorder> = candle_borders;
+            );
         }
     };
 }
@@ -44,15 +33,12 @@ macro_rules! owned_security_resource_scope {
             security: SecId => secid,
         });
         impl<'a> $name<'a> {
-            /// Получить карточку текущего инструмента.
-            pub $($asyncness)? fn info(&self) -> Result<Option<Security>, MoexError> {
-                await_result!($mode, self.client.security_info(&self.security))
-            }
-
-            /// Получить режимы торгов (`boards`) для текущего инструмента.
-            pub $($asyncness)? fn boards(&self) -> Result<Vec<SecurityBoard>, MoexError> {
-                await_result!($mode, self.client.security_boards(&self.security))
-            }
+            scope_methods!($mode, [$($asyncness)?], [security];
+                /// Получить карточку текущего инструмента.
+                request info() -> Option<Security> = security_info;
+                /// Получить режимы торгов (`boards`) для текущего инструмента.
+                request boards() -> Vec<SecurityBoard> = security_boards;
+            );
         }
     };
 }
@@ -72,151 +58,33 @@ macro_rules! owned_security_scope {
             security: SecId => security,
         });
         impl<'a> $name<'a> {
-            /// Получить стакан (`orderbook`) по текущему инструменту.
-            pub $($asyncness)? fn orderbook(&self) -> Result<Vec<OrderbookLevel>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .orderbook(&self.engine, &self.market, &self.board, &self.security)
-                )
-            }
-
-            #[cfg(feature = "history")]
-            /// Получить диапазон доступных исторических дат по текущему инструменту.
-            pub $($asyncness)? fn history_dates(&self) -> Result<Option<HistoryDates>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .history_dates(&self.engine, &self.market, &self.board, &self.security)
-                )
-            }
-
-            #[cfg(feature = "history")]
-            /// Получить исторические данные (`history`) по текущему инструменту.
-            pub $($asyncness)? fn history(
-                &self,
-                page_request: PageRequest,
-            ) -> Result<Vec<HistoryRecord>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client.history_query(
-                        &self.engine,
-                        &self.market,
-                        &self.board,
-                        &self.security,
-                        page_request,
-                    )
-                )
-            }
-
-            #[cfg(feature = "history")]
-            /// Получить отфильтрованные по датам исторические данные по текущему инструменту.
-            pub $($asyncness)? fn history_filtered(
-                &self,
-                query: HistoryQuery,
-                page_request: PageRequest,
-            ) -> Result<Vec<HistoryRecord>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client.history_query_filtered(
-                        &self.engine,
-                        &self.market,
-                        &self.board,
-                        &self.security,
-                        query,
-                        page_request,
-                    )
-                )
-            }
-
-            #[cfg(feature = "history")]
-            /// Создать ленивый пагинатор страниц `history` по текущему инструменту.
-            pub fn history_pages(&self, page_limit: NonZeroU32) -> $history_pages<'_> {
-                self.client.history_pages(
-                    &self.engine,
-                    &self.market,
-                    &self.board,
-                    &self.security,
-                    page_limit,
-                )
-            }
-
-            #[cfg(feature = "history")]
-            /// Создать пагинатор отфильтрованных страниц `history` по текущему инструменту.
-            pub fn history_pages_filtered(
-                &self,
-                query: HistoryQuery,
-                page_limit: NonZeroU32,
-            ) -> $history_pages<'_> {
-                self.client.history_pages_filtered(
-                    &self.engine,
-                    &self.market,
-                    &self.board,
-                    &self.security,
-                    query,
-                    page_limit,
-                )
-            }
-
-            /// Получить сделки (`trades`) по текущему инструменту.
-            pub $($asyncness)? fn trades(&self, page_request: PageRequest) -> Result<Vec<Trade>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client.trades_query(
-                        &self.engine,
-                        &self.market,
-                        &self.board,
-                        &self.security,
-                        page_request,
-                    )
-                )
-            }
-
-            /// Создать ленивый пагинатор страниц `trades` по текущему инструменту.
-            pub fn trades_pages(&self, page_limit: NonZeroU32) -> $trades_pages<'_> {
-                self.client.trades_pages(
-                    &self.engine,
-                    &self.market,
-                    &self.board,
-                    &self.security,
-                    page_limit,
-                )
-            }
-
-            /// Получить свечи (`candles`) по текущему инструменту.
-            pub $($asyncness)? fn candles(
-                &self,
-                query: CandleQuery,
-                page_request: PageRequest,
-            ) -> Result<Vec<Candle>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client.candles_query(
-                        &self.engine,
-                        &self.market,
-                        &self.board,
-                        &self.security,
-                        query,
-                        page_request,
-                    )
-                )
-            }
-
-            /// Создать ленивый пагинатор страниц `candles` по текущему инструменту.
-            pub fn candles_pages(
-                &self,
-                query: CandleQuery,
-                page_limit: NonZeroU32,
-            ) -> $candles_pages<'_> {
-                self.client.candles_pages(
-                    &self.engine,
-                    &self.market,
-                    &self.board,
-                    &self.security,
-                    query,
-                    page_limit,
-                )
-            }
+            scope_methods!($mode, [$($asyncness)?], [engine, market, board, security];
+                /// Получить стакан (`orderbook`) по текущему инструменту.
+                request orderbook() -> Vec<OrderbookLevel> = orderbook;
+                #[cfg(feature = "history")]
+                /// Получить диапазон доступных исторических дат по текущему инструменту.
+                request history_dates() -> Option<HistoryDates> = history_dates;
+                #[cfg(feature = "history")]
+                /// Получить исторические данные (`history`) по текущему инструменту.
+                request history(page_request: PageRequest) -> Vec<HistoryRecord> = history_query;
+                #[cfg(feature = "history")]
+                /// Получить отфильтрованные по датам исторические данные по текущему инструменту.
+                request history_filtered(query: HistoryQuery, page_request: PageRequest) -> Vec<HistoryRecord> = history_query_filtered;
+                #[cfg(feature = "history")]
+                /// Создать ленивый пагинатор страниц `history` по текущему инструменту.
+                pages history_pages(page_limit: NonZeroU32) -> $history_pages<'_> = history_pages;
+                #[cfg(feature = "history")]
+                /// Создать пагинатор отфильтрованных страниц `history` по текущему инструменту.
+                pages history_pages_filtered(query: HistoryQuery, page_limit: NonZeroU32) -> $history_pages<'_> = history_pages_filtered;
+                /// Получить сделки (`trades`) по текущему инструменту.
+                request trades(page_request: PageRequest) -> Vec<Trade> = trades_query;
+                /// Создать ленивый пагинатор страниц `trades` по текущему инструменту.
+                pages trades_pages(page_limit: NonZeroU32) -> $trades_pages<'_> = trades_pages;
+                /// Получить свечи (`candles`) по текущему инструменту.
+                request candles(query: CandleQuery, page_request: PageRequest) -> Vec<Candle> = candles_query;
+                /// Создать ленивый пагинатор страниц `candles` по текущему инструменту.
+                pages candles_pages(query: CandleQuery, page_limit: NonZeroU32) -> $candles_pages<'_> = candles_pages;
+            );
         }
     };
 }

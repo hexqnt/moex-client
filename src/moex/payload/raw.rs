@@ -270,7 +270,11 @@ where
     Ok(rows)
 }
 
-pub(in crate::moex) fn decode_raw_table_rows_json_with_endpoint<T>(
+/// Декодировать строки выбранной ISS-таблицы в пользовательский тип.
+///
+/// Аргумент `endpoint` используется для контекста ошибок.
+/// Если нужен только один блок, это самый прямой API.
+pub fn raw_table_rows_json<T>(
     payload: &str,
     endpoint: &str,
     table: &str,
@@ -282,17 +286,22 @@ where
     decode_raw_table_rows_payload_with_context(table_payload, endpoint, table)
 }
 
-pub(in crate::moex) fn decode_raw_tables_json_with_endpoint(
-    payload: &str,
-    endpoint: &str,
-) -> Result<RawTables, MoexError> {
+/// Подготовить верхнеуровневые блоки payload-а для декодирования нескольких таблиц.
+///
+/// Полезно, когда из одного payload-а нужно извлечь несколько таблиц
+/// без повторного разбора всего JSON.
+/// Дальше используйте [`RawTables::take_rows`] для поэтапного извлечения.
+pub fn raw_tables_json(payload: &str, endpoint: &str) -> Result<RawTables, MoexError> {
     Ok(RawTables {
         blocks: parse_json(payload, endpoint)?,
         endpoint: endpoint.into(),
     })
 }
 
-pub(in crate::moex) fn decode_raw_table_view_json_with_endpoint<'a>(
+/// Декодировать таблицу ISS в borrowed-представление без `DeserializeOwned`.
+///
+/// Подходит для zero-copy чтения отдельных ячеек и ленивой десериализации.
+pub fn raw_table_view_json<'a>(
     payload: &'a str,
     endpoint: &str,
     table: &str,

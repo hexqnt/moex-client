@@ -158,7 +158,7 @@ use moex_client::blocking::Client;
 use moex_client::models::{IndexId, PageRequest, SecId};
 use moex_client::prelude::*;
 
-fn demo(client: &Client, indexid: &IndexId, secid: &SecId) -> Result<(), moex_client::MoexError> {
+fn demo(client: &Client, indexid: &IndexId, secid: &SecId) -> Result<(), Box<dyn std::error::Error>> {
     let _indexes = client.indexes()?.into_actual_by_till();
     let _components = client
         .index(indexid.clone())?
@@ -197,9 +197,9 @@ When an endpoint has a typed representation, it can be used without assembling i
 ```rust
 use moex_client::blocking::Client;
 use moex_client::models::{BoardId, EngineName, MarketName};
-use moex_client::{IssEndpoint, MoexError};
+use moex_client::IssEndpoint;
 
-fn demo_typed_raw(client: &Client) -> Result<String, MoexError> {
+fn demo_typed_raw(client: &Client) -> Result<String, Box<dyn std::error::Error>> {
     let engine = EngineName::try_from("stock")?;
     let market = MarketName::try_from("shares")?;
     let board = BoardId::try_from("TQBR")?;
@@ -212,6 +212,7 @@ fn demo_typed_raw(client: &Client) -> Result<String, MoexError> {
         })
         .columns("securities", "SECID,SHORTNAME")
         .send_payload()
+        .map_err(Into::into)
 }
 ```
 

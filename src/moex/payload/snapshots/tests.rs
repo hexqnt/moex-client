@@ -1,3 +1,5 @@
+use crate::models::ParseSecuritySnapshotError;
+
 use super::*;
 
 #[test]

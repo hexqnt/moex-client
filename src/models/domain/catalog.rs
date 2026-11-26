@@ -7,86 +7,52 @@ use super::super::errors::{
 use super::super::helpers::{non_empty_text, non_negative_u32, positive_integer, wire_bool};
 use super::super::identifiers::{BoardId, EngineId, EngineName, MarketId, MarketName, SecId};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-/// Торговый движок MOEX (`engines`).
-pub struct Engine {
-    id: EngineId,
-    name: EngineName,
-    title: Box<str>,
+macro_rules! catalog_entries {
+    ($($(#[$doc:meta])* $model:ident, $id:ident, $name:ident, $row:ident, $error:ident;)*) => {
+        $(
+            $(#[$doc])*
+            #[derive(Debug, Clone, PartialEq, Eq)]
+            pub struct $model {
+                id: $id,
+                name: $name,
+                title: Box<str>,
+            }
+
+            impl $model {
+                /// Построить запись каталога из wire-значений ISS.
+                pub fn try_new(id: i64, name: String, title: String) -> Result<Self, $error> {
+                    let id = $id(positive_integer(id, $error::NonPositiveId, $error::IdOutOfRange)?);
+                    let name = $name::try_from(name)?;
+                    let title = non_empty_text(title, $error::EmptyTitle)?;
+                    Ok(Self { id, name, title })
+                }
+
+                /// Числовой идентификатор.
+                pub fn id(&self) -> $id {
+                    self.id
+                }
+
+                /// Короткое имя, используемое в URL ISS.
+                pub fn name(&self) -> &$name {
+                    &self.name
+                }
+
+                /// Человекочитаемое название.
+                pub fn title(&self) -> &str {
+                    &self.title
+                }
+            }
+
+            tuple_row_conversion!($row => $model, $error; 0, 1, 2);
+        )*
+    };
 }
 
-impl Engine {
-    /// Построить движок из wire-значений ISS с валидацией инвариантов.
-    pub fn try_new(id: i64, name: String, title: String) -> Result<Self, ParseEngineError> {
-        let id = positive_integer(
-            id,
-            ParseEngineError::NonPositiveId,
-            ParseEngineError::IdOutOfRange,
-        )
-        .map(EngineId)?;
-
-        let name = EngineName::try_from(name)?;
-
-        let title = non_empty_text(title, ParseEngineError::EmptyTitle)?;
-
-        Ok(Self { id, name, title })
-    }
-
-    /// Идентификатор движка.
-    pub fn id(&self) -> EngineId {
-        self.id
-    }
-
-    /// Короткое имя движка, используемое в URL ISS.
-    pub fn name(&self) -> &EngineName {
-        &self.name
-    }
-
-    /// Человекочитаемое название движка.
-    pub fn title(&self) -> &str {
-        self.title.as_ref()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-/// Рынок MOEX (`markets`).
-pub struct Market {
-    id: MarketId,
-    name: MarketName,
-    title: Box<str>,
-}
-
-impl Market {
-    /// Построить рынок из wire-значений ISS с валидацией инвариантов.
-    pub fn try_new(id: i64, name: String, title: String) -> Result<Self, ParseMarketError> {
-        let id = positive_integer(
-            id,
-            ParseMarketError::NonPositiveId,
-            ParseMarketError::IdOutOfRange,
-        )
-        .map(MarketId)?;
-
-        let name = MarketName::try_from(name)?;
-
-        let title = non_empty_text(title, ParseMarketError::EmptyTitle)?;
-
-        Ok(Self { id, name, title })
-    }
-
-    /// Идентификатор рынка.
-    pub fn id(&self) -> MarketId {
-        self.id
-    }
-
-    /// Короткое имя рынка, используемое в URL ISS.
-    pub fn name(&self) -> &MarketName {
-        &self.name
-    }
-
-    /// Человекочитаемое название рынка.
-    pub fn title(&self) -> &str {
-        self.title.as_ref()
-    }
+catalog_entries! {
+    /// Торговый движок MOEX (`engines`).
+    Engine, EngineId, EngineName, EngineRow, ParseEngineError;
+    /// Рынок MOEX (`markets`).
+    Market, MarketId, MarketName, MarketRow, ParseMarketError;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,7 +237,7 @@ impl Security {
 pub struct SecuritySnapshot {
     secid: SecId,
     lot_size: Option<u32>,
-    last: Option<f64>,
+    last: SnapshotLast,
 }
 
 impl SecuritySnapshot {
@@ -283,7 +249,7 @@ impl SecuritySnapshot {
     ) -> Result<Self, ParseSecuritySnapshotError> {
         let secid = SecId::try_from(secid).map_err(ParseSecuritySnapshotError::InvalidSecId)?;
         let lot_size = Self::parse_lot_size(lot_size)?;
-        Self::try_from_parts(secid, lot_size, last)
+        Ok(Self::from_parts(secid, lot_size, last.try_into()?))
     }
 
     pub(crate) fn parse_lot_size(
@@ -300,24 +266,12 @@ impl SecuritySnapshot {
             .transpose()
     }
 
-    /// Внутренний конструктор для уже нормализованных значений snapshot-а.
-    pub(crate) fn try_from_parts(
-        secid: SecId,
-        lot_size: Option<u32>,
-        last: Option<f64>,
-    ) -> Result<Self, ParseSecuritySnapshotError> {
-        // Для `LAST` запрещаем NaN/Infinity, чтобы downstream-код работал с корректным числом.
-        if let Some(last) = last
-            && !last.is_finite()
-        {
-            return Err(ParseSecuritySnapshotError::NonFiniteLast(last));
-        }
-
-        Ok(Self {
+    pub(crate) fn from_parts(secid: SecId, lot_size: Option<u32>, last: SnapshotLast) -> Self {
+        Self {
             secid,
             lot_size,
             last,
-        })
+        }
     }
 
     /// Идентификатор инструмента (`secid`).
@@ -332,13 +286,31 @@ impl SecuritySnapshot {
 
     /// Последняя цена (`LAST`), если поле присутствует в ISS.
     pub fn last(&self) -> Option<f64> {
-        self.last
+        self.last.0
     }
 }
 
-tuple_row_conversion!(EngineRow => Engine, ParseEngineError; 0, 1, 2);
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct SnapshotLast(Option<f64>);
 
-tuple_row_conversion!(MarketRow => Market, ParseMarketError; 0, 1, 2);
+impl TryFrom<Option<f64>> for SnapshotLast {
+    type Error = ParseSecuritySnapshotError;
+
+    fn try_from(last: Option<f64>) -> Result<Self, Self::Error> {
+        if let Some(last) = last
+            && !last.is_finite()
+        {
+            return Err(ParseSecuritySnapshotError::NonFiniteLast(last));
+        }
+        Ok(Self(last))
+    }
+}
+
+impl std::fmt::Debug for SnapshotLast {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 tuple_row_conversion!(BoardRow => Board, ParseBoardError; 0, 1, 2, 3, 4);
 

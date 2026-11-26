@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use super::super::errors::{
     ParseHistoryDatesError, ParseHistoryQueryError, ParseHistoryRecordError,
 };
-use super::super::helpers::optional_non_negative;
+use super::super::helpers::{inverted_range, optional_non_negative};
 use super::super::identifiers::{BoardId, SecId};
 use super::super::wire::HistoryRow;
 
@@ -176,9 +176,7 @@ impl HistoryQuery {
         from: Option<NaiveDate>,
         till: Option<NaiveDate>,
     ) -> Result<Self, ParseHistoryQueryError> {
-        if let (Some(from), Some(till)) = (from, till)
-            && from > till
-        {
+        if let Some((from, till)) = inverted_range(from, till) {
             return Err(ParseHistoryQueryError::InvalidDateRange { from, till });
         }
 

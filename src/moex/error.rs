@@ -395,8 +395,6 @@ impl MoexError {
     pub fn is_retryable(&self) -> bool {
         match self {
             #[cfg(any(feature = "async", feature = "blocking"))]
-            Self::BuildHttpClient { .. } => false,
-            #[cfg(any(feature = "async", feature = "blocking"))]
             Self::Request { source, .. } => {
                 source.is_timeout()
                     || source.is_connect()

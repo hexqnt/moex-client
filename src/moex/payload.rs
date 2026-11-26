@@ -1,31 +1,14 @@
-//! Типизированные декодеры ISS и объединение снимков инструментов.
+//! Общие преобразования JSON и составные ответы ISS.
 
 mod raw;
-
-use std::collections::HashMap;
-
-use crate::models::{
-    Board, BoardRow, Candle, CandleBorder, CandleBorderRow, CandleRow, Engine, EngineRow, Index,
-    IndexAnalytics, IndexAnalyticsRow, IndexRow, Market, MarketRow, OrderbookLevel,
-    OrderbookLevelRow, ParseSecuritySnapshotError, SecId, SecStat, SecStatRow, Security,
-    SecurityBoard, SecurityBoardRow, SecurityRow, SecuritySnapshot, Trade, TradeRow, Turnover,
-    TurnoverRow,
-};
-#[cfg(feature = "news")]
-use crate::models::{Event, EventRow, SiteNews, SiteNewsRow};
-#[cfg(feature = "history")]
-use crate::models::{HistoryDates, HistoryDatesRow, HistoryRecord};
+mod snapshots;
 
 use super::MoexError;
-use super::wire::*;
 
-pub use raw::{RawTableView, RawTables};
-pub(super) use raw::{
-    decode_raw_table_rows_json_with_endpoint, decode_raw_table_view_json_with_endpoint,
-    decode_raw_tables_json_with_endpoint,
-};
+pub use raw::{RawTableView, RawTables, raw_table_rows_json, raw_table_view_json, raw_tables_json};
+pub(super) use snapshots::decode_board_security_snapshots_json_with_endpoint;
 
-fn parse_json<'de, T: serde::Deserialize<'de>>(
+pub(super) fn parse_json<'de, T: serde::Deserialize<'de>>(
     payload: &'de str,
     endpoint: &str,
 ) -> Result<T, MoexError> {
@@ -36,7 +19,7 @@ fn parse_json<'de, T: serde::Deserialize<'de>>(
 }
 
 #[inline]
-fn convert_rows<Wire, Model: TryFrom<Wire>>(
+pub(super) fn convert_rows<Wire, Model: TryFrom<Wire>>(
     rows: Vec<Wire>,
     invalid_row: impl Fn(usize, Model::Error) -> MoexError,
 ) -> Result<Vec<Model>, MoexError> {
@@ -46,123 +29,8 @@ fn convert_rows<Wire, Model: TryFrom<Wire>>(
         .collect()
 }
 
-macro_rules! table_decoders {
-    ($($(#[$attr:meta])* $name:ident: $response:ident.$table:ident, $wire:ty => $model:ty, $error:ident;)*) => {
-        $(
-            $(#[$attr])*
-            pub(super) fn $name(payload: &str, endpoint: &str) -> Result<Vec<$model>, MoexError> {
-                // Derive сохраняет диагностику отсутствующих и повторных блоков serde.
-                #[derive(serde::Deserialize)]
-                struct $response {
-                    $table: IssTable<$wire>,
-                }
-
-                let payload: $response = parse_json(payload, endpoint)?;
-                convert_rows(payload.$table.data, |row, source| MoexError::$error {
-                    endpoint: endpoint.into(),
-                    row,
-                    source,
-                })
-            }
-        )*
-    };
+#[derive(Debug, serde::Deserialize)]
+/// Универсальное представление табличного блока ISS (`...: { data: [...] }`).
+pub(super) struct IssTable<T> {
+    pub(super) data: Vec<T>,
 }
-
-table_decoders! {
-    decode_indexes_json_with_endpoint: IndexesResponse.indices, IndexRow => Index, InvalidIndex;
-    decode_engines_json_with_endpoint: EnginesResponse.engines, EngineRow => Engine, InvalidEngine;
-    decode_markets_json_with_endpoint: MarketsResponse.markets, MarketRow => Market, InvalidMarket;
-    decode_boards_json_with_endpoint: BoardsResponse.boards, BoardRow => Board, InvalidBoard;
-    decode_security_boards_json_with_endpoint: SecurityBoardsResponse.boards, SecurityBoardRow => SecurityBoard, InvalidSecurityBoard;
-    decode_securities_json_with_endpoint: SecuritiesResponse.securities, SecurityRow => Security, InvalidSecurity;
-    decode_orderbook_json_with_endpoint: OrderbookResponse.orderbook, OrderbookLevelRow => OrderbookLevel, InvalidOrderbook;
-    decode_candle_borders_json_with_endpoint: CandleBordersResponse.borders, CandleBorderRow => CandleBorder, InvalidCandleBorder;
-    decode_candles_json_with_endpoint: CandlesResponse.candles, CandleRow => Candle, InvalidCandle;
-    decode_trades_json_with_endpoint: TradesResponse.trades, TradeRow => Trade, InvalidTrade;
-    decode_index_analytics_json_with_endpoint: IndexAnalyticsResponse.analytics, IndexAnalyticsRow => IndexAnalytics, InvalidIndexAnalytics;
-    #[cfg(feature = "history")]
-    decode_history_dates_json_with_endpoint: HistoryDatesResponse.dates, HistoryDatesRow => HistoryDates, InvalidHistoryDates;
-    decode_turnovers_json_with_endpoint: TurnoversResponse.turnovers, TurnoverRow => Turnover, InvalidTurnover;
-    #[cfg(feature = "news")]
-    decode_sitenews_json_with_endpoint: SiteNewsResponse.sitenews, SiteNewsRow => SiteNews, InvalidSiteNews;
-    #[cfg(feature = "news")]
-    decode_events_json_with_endpoint: EventsResponse.events, EventRow => Event, InvalidEvent;
-    decode_secstats_json_with_endpoint: SecStatsResponse.secstats, SecStatRow => SecStat, InvalidSecStat;
-}
-
-pub(super) fn decode_board_security_snapshots_json_with_endpoint(
-    payload: &str,
-    endpoint: &str,
-) -> Result<Vec<SecuritySnapshot>, MoexError> {
-    let payload: BoardSecuritySnapshotsResponse = parse_json(payload, endpoint)?;
-
-    let invalid_row = |table, row, source| MoexError::InvalidSecuritySnapshot {
-        endpoint: endpoint.into(),
-        table,
-        row,
-        source,
-    };
-    let mut last_by_secid: HashMap<SecId, (usize, Option<f64>)> =
-        HashMap::with_capacity(payload.marketdata.data.len());
-    for (row, BoardMarketDataRow(secid, last)) in payload.marketdata.data.into_iter().enumerate() {
-        if let Some(last) = last
-            && !last.is_finite()
-        {
-            return Err(invalid_row(
-                "marketdata",
-                row,
-                ParseSecuritySnapshotError::NonFiniteLast(last),
-            ));
-        }
-        let secid = SecId::try_from(secid)
-            .map_err(|source| invalid_row("marketdata", row, source.into()))?;
-        last_by_secid.insert(secid, (row, last));
-    }
-
-    // В худшем случае таблицы не пересекаются по SECID, поэтому итог содержит
-    // сумму строк обеих таблиц. Резервируем её сразу, исключая рост Vec.
-    let snapshot_capacity = payload
-        .securities
-        .data
-        .len()
-        .saturating_add(last_by_secid.len());
-    let mut snapshots = Vec::with_capacity(snapshot_capacity);
-    for (row, BoardSecurityRow(secid, lot_size_raw)) in
-        payload.securities.data.into_iter().enumerate()
-    {
-        let secid = SecId::try_from(secid)
-            .map_err(|source| invalid_row("securities", row, source.into()))?;
-        let lot_size = SecuritySnapshot::parse_lot_size(lot_size_raw)
-            .map_err(|source| invalid_row("securities", row, source))?;
-        let last = last_by_secid.remove(&secid).and_then(|(_, last)| last);
-
-        let snapshot = SecuritySnapshot::try_from_parts(secid, lot_size, last)
-            .map_err(|source| invalid_row("securities", row, source))?;
-        snapshots.push(snapshot);
-    }
-
-    for (secid, (row, last)) in last_by_secid {
-        let snapshot = SecuritySnapshot::try_from_parts(secid, None, last)
-            .map_err(|source| invalid_row("marketdata", row, source))?;
-        snapshots.push(snapshot);
-    }
-
-    Ok(snapshots)
-}
-
-#[cfg(feature = "history")]
-pub(super) fn decode_history_json_with_endpoint(
-    payload: &str,
-    endpoint: &str,
-) -> Result<Vec<HistoryRecord>, MoexError> {
-    let rows: Vec<crate::models::HistoryRow> =
-        decode_raw_table_rows_json_with_endpoint(payload, endpoint, "history")?;
-    convert_rows(rows, |row, source| MoexError::InvalidHistory {
-        endpoint: endpoint.into(),
-        row,
-        source,
-    })
-}
-
-#[cfg(test)]
-mod tests;

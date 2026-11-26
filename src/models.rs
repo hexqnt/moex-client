@@ -7,6 +7,7 @@ mod identifiers;
 mod selectors;
 mod wire;
 
+pub(crate) use domain::SnapshotLast;
 pub use domain::{
     Board, BuySell, Candle, CandleBorder, CandleInterval, CandleOhlcv, CandleQuery, Engine, Event,
     HistoryDates, HistoryQuery, HistoryRecord, Index, IndexAnalytics, Market, OrderbookLevel,

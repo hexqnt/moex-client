@@ -117,36 +117,32 @@ string_identifier!(
     Some(ParseMarketNameError::ContainsSlash)
 );
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-/// Идентификатор торгового движка MOEX.
-pub struct EngineId(pub(super) u32);
+macro_rules! numeric_identifier {
+    ($($(#[$doc:meta])* $name:ident;)*) => {
+        $(
+            $(#[$doc])*
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+            pub struct $name(pub(super) u32);
 
-impl EngineId {
-    /// Вернуть числовое значение идентификатора.
-    pub fn get(self) -> u32 {
-        self.0
-    }
+            impl $name {
+                /// Вернуть числовое значение идентификатора.
+                pub fn get(self) -> u32 {
+                    self.0
+                }
+            }
+
+            impl fmt::Display for $name {
+                fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    write!(f, "{}", self.0)
+                }
+            }
+        )*
+    };
 }
 
-impl fmt::Display for EngineId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-/// Идентификатор рынка MOEX.
-pub struct MarketId(pub(super) u32);
-
-impl MarketId {
-    /// Вернуть числовое значение идентификатора.
-    pub fn get(self) -> u32 {
-        self.0
-    }
-}
-
-impl fmt::Display for MarketId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
+numeric_identifier! {
+    /// Идентификатор торгового движка MOEX.
+    EngineId;
+    /// Идентификатор рынка MOEX.
+    MarketId;
 }

@@ -104,6 +104,42 @@ macro_rules! transport_tests {
                 );
             });
 
+            transport_test!($mode, fn filtered_pagination_keeps_path_and_query_on_every_page() {
+                use moex_client::models::{CandleInterval, CandleQuery};
+
+                let (client, requests) = server(vec![
+                    (200, "application/json",
+                        r#"{"candles":{"data":[["2026-03-06 10:00:00","2026-03-06 10:59:59",1,1,1,1,1,1]]}}"#),
+                    (200, "application/json", r#"{"candles":{"data":[]}}"#),
+                ]);
+                let from = "2026-03-06 10:00:00";
+                let filters = CandleQuery::default()
+                    .with_from(chrono::NaiveDateTime::parse_from_str(from, "%Y-%m-%d %H:%M:%S").unwrap())
+                    .unwrap()
+                    .with_interval(CandleInterval::Hour1);
+                let (engine, market, board, security) = (
+                    "stock".try_into().unwrap(), "shares".try_into().unwrap(),
+                    "TQBR".try_into().unwrap(), "SBER".try_into().unwrap(),
+                );
+                let pages = client.candles_pages(
+                    &engine, &market, &board, &security, filters, NonZeroU32::MIN,
+                );
+                assert_eq!(call!($mode, pages.all()).unwrap().len(), 1);
+                for start in ["0", "1"] {
+                    let (path, pairs) = query(&requests);
+                    assert_eq!(path, "/iss/engines/stock/markets/shares/boards/TQBR/securities/SBER/candles.json");
+                    assert!(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).eq([
+                        ("iss.meta", "off"),
+                        ("iss.only", "candles"),
+                        ("candles.columns", "begin,end,open,close,high,low,value,volume"),
+                        ("from", from),
+                        ("interval", "60"),
+                        ("start", start),
+                        ("limit", "1"),
+                    ]));
+                }
+            });
+
             transport_test!($mode, fn raw_request_preserves_explicit_metadata_duplicates_and_encoding() {
                 let (client, requests) = server(vec![(200, "application/json", "{}")]);
                 call!($mode, client

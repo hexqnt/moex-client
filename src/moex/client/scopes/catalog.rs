@@ -7,15 +7,12 @@ macro_rules! owned_engine_scope {
             engine: EngineName => engine,
         });
         impl<'a> $name<'a> {
-            /// Получить доступные рынки (`markets`) для текущего движка.
-            pub $($asyncness)? fn markets(&self) -> Result<Vec<Market>, MoexError> {
-                await_result!($mode, self.client.markets(&self.engine))
-            }
-
-            /// Получить обороты (`turnovers`) для текущего движка.
-            pub $($asyncness)? fn turnovers(&self) -> Result<Vec<Turnover>, MoexError> {
-                await_result!($mode, self.client.engine_turnovers(&self.engine))
-            }
+            scope_methods!($mode, [$($asyncness)?], [engine];
+                /// Получить доступные рынки (`markets`) для текущего движка.
+                request markets() -> Vec<Market> = markets;
+                /// Получить обороты (`turnovers`) для текущего движка.
+                request turnovers() -> Vec<Turnover> = engine_turnovers;
+            );
 
             /// Зафиксировать рынок внутри текущего `engine`.
             pub fn market<M>(self, market: M) -> Result<$owned_market_scope<'a>, ParseMarketNameError>
@@ -59,72 +56,26 @@ macro_rules! owned_market_scope {
             market: MarketName => market,
         });
         impl<'a> $name<'a> {
-            /// Получить режимы торгов (`boards`) для текущего рынка.
-            pub $($asyncness)? fn boards(&self) -> Result<Vec<Board>, MoexError> {
-                await_result!($mode, self.client.boards(&self.engine, &self.market))
-            }
-
-            /// Получить инструменты (`securities`) на уровне текущего рынка.
-            pub $($asyncness)? fn securities(&self, page_request: PageRequest) -> Result<Vec<Security>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .market_securities_query(&self.engine, &self.market, page_request)
-                )
-            }
-
-            /// Создать ленивый пагинатор страниц `securities` на уровне рынка.
-            pub fn securities_pages(&self, page_limit: NonZeroU32) -> $market_securities_pages<'_> {
-                self.client
-                    .market_securities_pages(&self.engine, &self.market, page_limit)
-            }
-
-            /// Получить стакан на уровне рынка (`orderbook`) для текущего рынка.
-            pub $($asyncness)? fn orderbook(&self) -> Result<Vec<OrderbookLevel>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client.market_orderbook(&self.engine, &self.market)
-                )
-            }
-
-            /// Получить сделки на уровне рынка (`trades`) для текущего рынка.
-            pub $($asyncness)? fn trades(&self, page_request: PageRequest) -> Result<Vec<Trade>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .market_trades_query(&self.engine, &self.market, page_request)
-                )
-            }
-
-            /// Создать ленивый пагинатор страниц `trades` на уровне рынка.
-            pub fn trades_pages(&self, page_limit: NonZeroU32) -> $market_trades_pages<'_> {
-                self.client
-                    .market_trades_pages(&self.engine, &self.market, page_limit)
-            }
-
-            /// Получить `secstats` для текущего рынка.
-            pub $($asyncness)? fn secstats(&self, page_request: PageRequest) -> Result<Vec<SecStat>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .secstats_query(&self.engine, &self.market, page_request)
-                )
-            }
-
-            /// Создать ленивый пагинатор страниц `secstats`.
-            pub fn secstats_pages(&self, page_limit: NonZeroU32) -> $sec_stats_pages<'_> {
-                self.client
-                    .secstats_pages(&self.engine, &self.market, page_limit)
-            }
-
-            /// Получить доступные границы свечей (`candleborders`) по инструменту.
-            pub $($asyncness)? fn candle_borders(&self, security: &SecId) -> Result<Vec<CandleBorder>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .candle_borders(&self.engine, &self.market, security)
-                )
-            }
+            scope_methods!($mode, [$($asyncness)?], [engine, market];
+                /// Получить режимы торгов (`boards`) для текущего рынка.
+                request boards() -> Vec<Board> = boards;
+                /// Получить инструменты (`securities`) на уровне текущего рынка.
+                request securities(page_request: PageRequest) -> Vec<Security> = market_securities_query;
+                /// Создать ленивый пагинатор страниц `securities` на уровне рынка.
+                pages securities_pages(page_limit: NonZeroU32) -> $market_securities_pages<'_> = market_securities_pages;
+                /// Получить стакан на уровне рынка (`orderbook`) для текущего рынка.
+                request orderbook() -> Vec<OrderbookLevel> = market_orderbook;
+                /// Получить сделки на уровне рынка (`trades`) для текущего рынка.
+                request trades(page_request: PageRequest) -> Vec<Trade> = market_trades_query;
+                /// Создать ленивый пагинатор страниц `trades` на уровне рынка.
+                pages trades_pages(page_limit: NonZeroU32) -> $market_trades_pages<'_> = market_trades_pages;
+                /// Получить `secstats` для текущего рынка.
+                request secstats(page_request: PageRequest) -> Vec<SecStat> = secstats_query;
+                /// Создать ленивый пагинатор страниц `secstats`.
+                pages secstats_pages(page_limit: NonZeroU32) -> $sec_stats_pages<'_> = secstats_pages;
+                /// Получить доступные границы свечей (`candleborders`) по инструменту.
+                request candle_borders(security: &SecId) -> Vec<CandleBorder> = candle_borders;
+            );
 
             /// Зафиксировать инструмент в рамках текущего `engine/market`.
             pub fn security<S>(
@@ -188,29 +139,14 @@ macro_rules! owned_board_scope {
             board: BoardId => board,
         });
         impl<'a> $name<'a> {
-            /// Получить инструменты (`securities`) для текущего контекста.
-            pub $($asyncness)? fn securities(&self, page_request: PageRequest) -> Result<Vec<Security>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .securities_query(&self.engine, &self.market, &self.board, page_request)
-                )
-            }
-
-            /// Создать ленивый пагинатор страниц `securities` для текущего контекста.
-            pub fn securities_pages(&self, page_limit: NonZeroU32) -> $securities_pages<'_> {
-                self.client
-                    .securities_pages(&self.engine, &self.market, &self.board, page_limit)
-            }
-
-            /// Получить снимки инструментов (`LOTSIZE` и `LAST`) для текущего контекста.
-            pub $($asyncness)? fn snapshots(&self) -> Result<Vec<SecuritySnapshot>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .board_snapshots(&self.engine, &self.market, &self.board)
-                )
-            }
+            scope_methods!($mode, [$($asyncness)?], [engine, market, board];
+                /// Получить инструменты (`securities`) для текущего контекста.
+                request securities(page_request: PageRequest) -> Vec<Security> = securities_query;
+                /// Создать ленивый пагинатор страниц `securities` для текущего контекста.
+                pages securities_pages(page_limit: NonZeroU32) -> $securities_pages<'_> = securities_pages;
+                /// Получить снимки инструментов (`LOTSIZE` и `LAST`) для текущего контекста.
+                request snapshots() -> Vec<SecuritySnapshot> = board_snapshots;
+            );
 
             /// Зафиксировать инструмент в рамках текущего `engine/market/board`.
             pub fn security<S>(self, security: S) -> Result<$owned_security_scope<'a>, ParseSecIdError>

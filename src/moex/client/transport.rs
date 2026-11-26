@@ -99,8 +99,7 @@ macro_rules! client_requests {
         ///
         /// Запрос автоматически получает `path` и значение `iss.only` по умолчанию.
         pub fn raw_endpoint(&self, endpoint: IssEndpoint<'_>) -> $request<'_> {
-            let path = endpoint.path();
-            let request = self.raw().path(path);
+            let request = self.raw().path(endpoint.path());
             match endpoint.default_table() {
                 Some(table) => request.only(table),
                 None => request,
@@ -116,6 +115,19 @@ macro_rules! client_requests {
                 $mode,
                 self.board_snapshots(board.engine(), board.market(), board.boardid())
             )
+        }
+
+        pub(super) $($asyncness)? fn fetch_table<T>(
+            &self,
+            request: &TableRequest,
+            append_query: impl FnOnce(&mut Url),
+            decode: impl FnOnce(&str, &str) -> Result<T, MoexError>,
+        ) -> Result<T, MoexError> {
+            let endpoint = &request.path;
+            let mut url = table_url(&self.base_url, self.metadata, endpoint, request.selection)?;
+            append_query(&mut url);
+            let payload = await_result!($mode, self.fetch_payload(endpoint, url))?;
+            decode(&payload, endpoint)
         }
 
         pub(super) $($asyncness)? fn fetch_response(
@@ -142,11 +154,15 @@ macro_rules! client_requests {
                 .headers()
                 .get(reqwest::header::CONTENT_TYPE)
                 .cloned();
-            let payload = await_result!($mode, response.text()).map_err(|source| MoexError::ReadBody {
-                endpoint: endpoint.to_owned().into_boxed_str(),
-                source,
-            })?;
+            let payload = await_result!($mode, Self::read_body(endpoint, response))?;
             validate_payload(endpoint, status, content_type, payload)
+        }
+
+        pub(super) $($asyncness)? fn read_body(endpoint: &str, response: $response) -> Result<String, MoexError> {
+            await_result!($mode, response.text()).map_err(|source| MoexError::ReadBody {
+                endpoint: endpoint.into(),
+                source,
+            })
         }
     };
 }

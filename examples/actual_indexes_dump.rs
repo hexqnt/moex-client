@@ -3,16 +3,16 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use moex_client::blocking::Client;
-use moex_client::models::{IndexAnalytics, SecId, SecuritySnapshot};
+use moex_client::models::{BoardId, Index, IndexAnalytics, MarketName, SecId, SecuritySnapshot};
 use moex_client::prelude::*;
-use moex_client::{MoexError, RateLimit, RetryPolicy, decode, with_retry};
+use moex_client::{IssEndpoint, MoexError, RateLimit, RetryPolicy, decode, with_retry};
 use thiserror::Error;
 
 const REQUEST_TIMEOUT_SECS: u64 = 5;
-const REQUEST_RETRIES: u32 = 3;
+const REQUEST_RETRIES: NonZeroU32 = NonZeroU32::new(3).unwrap();
 const RETRY_DELAY_MILLIS: u64 = 400;
 const RATE_LIMIT_MILLIS: u64 = 50;
-const INDEX_ANALYTICS_PAGE_LIMIT: u32 = 5_000;
+const INDEX_ANALYTICS_PAGE_LIMIT: NonZeroU32 = NonZeroU32::new(5_000).unwrap();
 const BOARD_SNAPSHOTS_PAGE_LIMIT: u32 = 100;
 
 #[derive(Debug, Error)]
@@ -23,15 +23,14 @@ enum ExampleError {
 
 #[derive(Debug)]
 struct IndexDump {
-    index_id: Box<str>,
-    short_name: Box<str>,
+    index: Index,
     components: Vec<IndexAnalytics>,
 }
 
 #[derive(Debug)]
 struct ResolvedSnapshot {
-    market: Box<str>,
-    board: Box<str>,
+    market: MarketName,
+    board: BoardId,
     lot_size: Option<u32>,
     last: Option<f64>,
 }
@@ -82,26 +81,18 @@ fn main() -> Result<(), ExampleError> {
 
 fn load_actual_index_dumps(moex_client: &Client) -> Result<Vec<IndexDump>, ExampleError> {
     let indexes = with_retry(retry_policy(), || moex_client.indexes())?.into_actual_by_till();
-    let page_limit = NonZeroU32::new(INDEX_ANALYTICS_PAGE_LIMIT)
-        .expect("INDEX_ANALYTICS_PAGE_LIMIT constant must be greater than zero");
 
     indexes
         .into_iter()
         .map(|index| {
             let components = with_retry(retry_policy(), || {
                 moex_client
-                    .index(index.id().clone())
-                    .expect("index id from payload must be valid")
-                    .analytics_pages(page_limit)
+                    .index_analytics_pages(index.id(), INDEX_ANALYTICS_PAGE_LIMIT)
                     .all()
             })?
             .into_actual_by_session()
             .into_sorted_by_weight_desc();
-            Ok(IndexDump {
-                index_id: index.id().as_str().to_owned().into_boxed_str(),
-                short_name: index.short_name().to_owned().into_boxed_str(),
-                components,
-            })
+            Ok(IndexDump { index, components })
         })
         .collect()
 }
@@ -131,9 +122,11 @@ fn load_security_snapshots(
         for board in boards.into_iter().filter(|board| board.is_traded()) {
             let board_snapshots = load_board_snapshots_all_pages(
                 moex_client,
-                stock_scope.engine().as_str(),
-                market.name().as_str(),
-                board.boardid().as_str(),
+                IssEndpoint::BoardSecuritySnapshots {
+                    engine: stock_scope.engine(),
+                    market: market.name(),
+                    board: board.boardid(),
+                },
             )?;
 
             for snapshot in board_snapshots {
@@ -144,8 +137,8 @@ fn load_security_snapshots(
                 snapshots
                     .entry(snapshot.secid().clone())
                     .or_insert_with(|| ResolvedSnapshot {
-                        market: market.name().as_str().to_owned().into_boxed_str(),
-                        board: board.boardid().as_str().to_owned().into_boxed_str(),
+                        market: market.name().clone(),
+                        board: board.boardid().clone(),
                         lot_size: snapshot.lot_size(),
                         last: snapshot.last(),
                     });
@@ -168,11 +161,9 @@ fn load_security_snapshots(
 
 fn load_board_snapshots_all_pages(
     moex_client: &Client,
-    engine: &str,
-    market: &str,
-    board: &str,
+    endpoint: IssEndpoint<'_>,
 ) -> Result<Vec<SecuritySnapshot>, MoexError> {
-    let endpoint = format!("engines/{engine}/markets/{market}/boards/{board}/securities.json");
+    let path = endpoint.path();
     let mut start = 0_u32;
     let mut snapshots = Vec::new();
     let mut first_secid_on_previous_page = None;
@@ -181,9 +172,7 @@ fn load_board_snapshots_all_pages(
     loop {
         let payload = with_retry(retry_policy(), || {
             moex_client
-                .raw()
-                .path(endpoint.as_str())
-                .only("securities,marketdata")
+                .raw_endpoint(endpoint)
                 .columns("securities", "SECID,LOTSIZE")
                 .columns("marketdata", "SECID,LAST")
                 .param("start", start.to_string())
@@ -191,7 +180,7 @@ fn load_board_snapshots_all_pages(
                 .send_payload()
         })?;
 
-        let (page, first_secid_on_page) = parse_board_snapshots_page(&payload, endpoint.as_str())?;
+        let (page, first_secid_on_page) = parse_board_snapshots_page(&payload, &path)?;
         if page.is_empty() {
             break;
         }
@@ -205,7 +194,7 @@ fn load_board_snapshots_all_pages(
         first_secid_on_previous_page = first_secid_on_page;
 
         let page_len = u32::try_from(page.len()).map_err(|_| MoexError::PaginationOverflow {
-            endpoint: endpoint.clone().into_boxed_str(),
+            endpoint: path.as_str().into(),
             start,
             limit: BOARD_SNAPSHOTS_PAGE_LIMIT,
         })?;
@@ -217,7 +206,7 @@ fn load_board_snapshots_all_pages(
         start = start
             .checked_add(page_len)
             .ok_or_else(|| MoexError::PaginationOverflow {
-                endpoint: endpoint.clone().into_boxed_str(),
+                endpoint: path.as_str().into(),
                 start,
                 limit: BOARD_SNAPSHOTS_PAGE_LIMIT,
             })?;
@@ -239,7 +228,6 @@ fn parse_board_snapshots_page(
         marketdata_by_secid.insert(marketdata.secid, (row, marketdata.last));
     }
 
-    let mut first_secid_on_page = None;
     let mut snapshots = Vec::with_capacity(security_rows.len().max(marketdata_by_secid.len()));
 
     for (row, security) in security_rows.into_iter().enumerate() {
@@ -254,9 +242,6 @@ fn parse_board_snapshots_page(
                 source,
             },
         )?;
-        if first_secid_on_page.is_none() {
-            first_secid_on_page = Some(snapshot.secid().clone());
-        }
         snapshots.push(snapshot);
     }
 
@@ -269,21 +254,15 @@ fn parse_board_snapshots_page(
                 source,
             }
         })?;
-        if first_secid_on_page.is_none() {
-            first_secid_on_page = Some(snapshot.secid().clone());
-        }
         snapshots.push(snapshot);
     }
 
-    Ok((snapshots, first_secid_on_page))
+    let first_secid = snapshots.first().map(|snapshot| snapshot.secid().clone());
+    Ok((snapshots, first_secid))
 }
 
 fn retry_policy() -> RetryPolicy {
-    RetryPolicy::new(
-        NonZeroU32::new(REQUEST_RETRIES)
-            .expect("REQUEST_RETRIES constant must be greater than zero"),
-    )
-    .with_delay(Duration::from_millis(RETRY_DELAY_MILLIS))
+    RetryPolicy::new(REQUEST_RETRIES).with_delay(Duration::from_millis(RETRY_DELAY_MILLIS))
 }
 
 fn print_dump(
@@ -315,7 +294,11 @@ fn print_dump(
 
     for index in index_dumps {
         println!();
-        println!("=== {} | {} ===", index.index_id, index.short_name);
+        println!(
+            "=== {} | {} ===",
+            index.index.id(),
+            index.index.short_name()
+        );
         if let Some(first_component) = index.components.first() {
             println!(
                 "trade_session_date={} tradingsession={} components={}",
@@ -333,8 +316,8 @@ fn print_dump(
 
             let last = format_optional_f64(snapshot.and_then(|item| item.last));
             let lot_size = format_optional_u32(snapshot.and_then(|item| item.lot_size));
-            let market = snapshot.map_or("N/A", |item| item.market.as_ref());
-            let board = snapshot.map_or("N/A", |item| item.board.as_ref());
+            let market = snapshot.map_or("N/A", |item| item.market.as_str());
+            let board = snapshot.map_or("N/A", |item| item.board.as_str());
 
             println!(
                 "{}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}",

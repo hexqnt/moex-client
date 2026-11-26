@@ -9,7 +9,6 @@ mod error;
 mod payload;
 #[cfg(any(feature = "async", feature = "blocking"))]
 mod request;
-mod wire;
 
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use client::*;

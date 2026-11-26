@@ -22,6 +22,32 @@ macro_rules! owned_scope {
     (@getter [$($doc:tt)*] $field:ident: $ty:ty) => {};
 }
 
+// Методы контекста передают закреплённые аргументы в существующие методы клиента.
+macro_rules! scope_methods {
+    ($mode:ident, $asyncness:tt, $fields:tt;
+        $($(#[$doc:meta])* $kind:ident $name:ident($($arg:ident: $ty:ty),*) -> $result:ty = $method:ident;)*
+    ) => {
+        $(scope_methods!(@$kind $mode, $asyncness, $fields,
+            $(#[$doc])* $name($($arg: $ty),*) -> $result = $method);)*
+    };
+    (@request $mode:ident, [$($asyncness:tt)?], [$($field:ident),*],
+        $(#[$doc:meta])* $name:ident($($arg:ident: $ty:ty),*) -> $result:ty = $method:ident
+    ) => {
+        $(#[$doc])*
+        pub $($asyncness)? fn $name(&self, $($arg: $ty),*) -> Result<$result, MoexError> {
+            await_result!($mode, self.client.$method($(&self.$field,)* $($arg),*))
+        }
+    };
+    (@pages $mode:ident, $asyncness:tt, [$($field:ident),*],
+        $(#[$doc:meta])* $name:ident($($arg:ident: $ty:ty),*) -> $result:ty = $method:ident
+    ) => {
+        $(#[$doc])*
+        pub fn $name(&self, $($arg: $ty),*) -> $result {
+            self.client.$method($(&self.$field,)* $($arg),*)
+        }
+    };
+}
+
 mod catalog;
 mod security;
 
@@ -35,22 +61,12 @@ macro_rules! owned_index_scope {
             indexid: IndexId => indexid,
         });
         impl<'a> $name<'a> {
-            /// Получить состав индекса (`analytics`) для текущего контекста.
-            pub $($asyncness)? fn analytics(
-                &self,
-                page_request: PageRequest,
-            ) -> Result<Vec<IndexAnalytics>, MoexError> {
-                await_result!(
-                    $mode,
-                    self.client
-                        .index_analytics_query(&self.indexid, page_request)
-                )
-            }
-
-            /// Создать ленивый пагинатор страниц `analytics` для текущего индекса.
-            pub fn analytics_pages(&self, page_limit: NonZeroU32) -> $index_analytics_pages<'_> {
-                self.client.index_analytics_pages(&self.indexid, page_limit)
-            }
+            scope_methods!($mode, [$($asyncness)?], [indexid];
+                /// Получить состав индекса (`analytics`) для текущего контекста.
+                request analytics(page_request: PageRequest) -> Vec<IndexAnalytics> = index_analytics_query;
+                /// Создать ленивый пагинатор страниц `analytics` для текущего индекса.
+                pages analytics_pages(page_limit: NonZeroU32) -> $index_analytics_pages<'_> = index_analytics_pages;
+            );
         }
     };
 }

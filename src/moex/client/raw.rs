@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::*;
 
 macro_rules! raw_builder {
@@ -78,15 +80,13 @@ macro_rules! raw_builder {
                 )?;
                 let status = response.status();
                 let headers = response.headers().clone();
-                let body = await_result!($mode, response.text())
-                    .map_err(|source| MoexError::ReadBody { endpoint, source })?;
+                let body = await_result!($mode, <$client>::read_body(&endpoint, response))?;
                 Ok(RawIssResponse::new(status, headers, body))
             }
 
             /// Выполнить raw-запрос и вернуть тело ответа как строку.
             pub $($asyncness)? fn send_payload(self) -> Result<String, MoexError> {
-                let (_, payload) = await_result!($mode, self.execute())?;
-                Ok(payload)
+                await_result!($mode, self.execute()).map(|(_, payload)| payload)
             }
 
             /// Выполнить raw-запрос и декодировать JSON в пользовательский тип.
@@ -95,7 +95,7 @@ macro_rules! raw_builder {
                 T: serde::de::DeserializeOwned,
             {
                 let (endpoint, payload) = await_result!($mode, self.execute())?;
-                serde_json::from_str(&payload).map_err(|source| MoexError::Decode { endpoint, source })
+                parse_json(&payload, &endpoint)
             }
 
             /// Выполнить raw-запрос и декодировать строки выбранной ISS-таблицы в пользовательский тип.
@@ -105,19 +105,16 @@ macro_rules! raw_builder {
             {
                 let table = table.into();
                 let (endpoint, payload) = await_result!($mode, self.execute())?;
-                decode_raw_table_rows_json_with_endpoint(&payload, endpoint.as_ref(), table.as_str())
+                raw_table_rows_json(&payload, &endpoint, &table)
             }
 
-            $($asyncness)? fn execute(self) -> Result<(Box<str>, String), MoexError> {
-                let (endpoint, endpoint_url) = self.build_request()?;
-                let payload = await_result!(
-                    $mode,
-                    self.client.fetch_payload(&endpoint, endpoint_url)
-                )?;
+            $($asyncness)? fn execute(&self) -> Result<(Cow<'_, str>, String), MoexError> {
+                let (endpoint, url) = self.build_request()?;
+                let payload = await_result!($mode, self.client.fetch_payload(&endpoint, url))?;
                 Ok((endpoint, payload))
             }
 
-            pub(super) fn build_request(&self) -> Result<(Box<str>, Url), MoexError> {
+            pub(super) fn build_request(&self) -> Result<(Cow<'_, str>, Url), MoexError> {
                 build_raw_request(
                     &self.client.base_url,
                     self.client.metadata,

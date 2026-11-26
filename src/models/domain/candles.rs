@@ -5,58 +5,54 @@ use chrono::NaiveDateTime;
 use super::super::errors::{
     ParseCandleBorderError, ParseCandleError, ParseCandleIntervalError, ParseCandleQueryError,
 };
-use super::super::helpers::{non_negative_u32, optional_non_negative};
+use super::super::helpers::{inverted_range, non_negative_u32, optional_non_negative};
 use super::super::wire::CandleRow;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-/// Интервалы свечей в терминах ISS.
-pub enum CandleInterval {
+macro_rules! candle_intervals {
+    ($($(#[$doc:meta])* $variant:ident = $code:literal;)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        /// Интервалы свечей в терминах ISS.
+        pub enum CandleInterval {
+            $($(#[$doc])* $variant,)*
+        }
+
+        impl CandleInterval {
+            /// Вернуть строковый код интервала для query-параметра `interval`.
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => stringify!($code),)*
+                }
+            }
+        }
+
+        impl TryFrom<i64> for CandleInterval {
+            type Error = ParseCandleIntervalError;
+
+            fn try_from(value: i64) -> Result<Self, Self::Error> {
+                match value {
+                    $($code => Ok(Self::$variant),)*
+                    other => Err(ParseCandleIntervalError::InvalidCode(other)),
+                }
+            }
+        }
+    };
+}
+
+candle_intervals! {
     /// 1 минута.
-    Minute1,
+    Minute1 = 1;
     /// 10 минут.
-    Minute10,
+    Minute10 = 10;
     /// 1 час.
-    Hour1,
+    Hour1 = 60;
     /// 1 день.
-    Day1,
+    Day1 = 24;
     /// 1 неделя.
-    Week1,
+    Week1 = 7;
     /// 1 месяц.
-    Month1,
+    Month1 = 31;
     /// 1 квартал.
-    Quarter1,
-}
-
-impl CandleInterval {
-    /// Вернуть строковый код интервала для query-параметра `interval`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Minute1 => "1",
-            Self::Minute10 => "10",
-            Self::Hour1 => "60",
-            Self::Day1 => "24",
-            Self::Week1 => "7",
-            Self::Month1 => "31",
-            Self::Quarter1 => "4",
-        }
-    }
-}
-
-impl TryFrom<i64> for CandleInterval {
-    type Error = ParseCandleIntervalError;
-
-    fn try_from(value: i64) -> Result<Self, Self::Error> {
-        match value {
-            1 => Ok(Self::Minute1),
-            10 => Ok(Self::Minute10),
-            60 => Ok(Self::Hour1),
-            24 => Ok(Self::Day1),
-            7 => Ok(Self::Week1),
-            31 => Ok(Self::Month1),
-            4 => Ok(Self::Quarter1),
-            other => Err(ParseCandleIntervalError::InvalidCode(other)),
-        }
-    }
+    Quarter1 = 4;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,9 +128,7 @@ impl CandleQuery {
         till: Option<NaiveDateTime>,
         interval: Option<CandleInterval>,
     ) -> Result<Self, ParseCandleQueryError> {
-        if let (Some(from), Some(till)) = (from, till)
-            && from > till
-        {
+        if let Some((from, till)) = inverted_range(from, till) {
             return Err(ParseCandleQueryError::InvalidDateRange { from, till });
         }
 

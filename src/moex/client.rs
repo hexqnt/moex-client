@@ -18,20 +18,20 @@ use crate::models::{Event, SiteNews};
 use crate::models::{HistoryDates, HistoryQuery, HistoryRecord};
 
 use super::constants::*;
-use super::payload::{
-    decode_board_security_snapshots_json_with_endpoint, decode_boards_json_with_endpoint,
-    decode_candle_borders_json_with_endpoint, decode_candles_json_with_endpoint,
-    decode_engines_json_with_endpoint, decode_index_analytics_json_with_endpoint,
-    decode_indexes_json_with_endpoint, decode_markets_json_with_endpoint,
-    decode_orderbook_json_with_endpoint, decode_raw_table_rows_json_with_endpoint,
+use super::decode::{
+    decode_boards_json_with_endpoint, decode_candle_borders_json_with_endpoint,
+    decode_candles_json_with_endpoint, decode_engines_json_with_endpoint,
+    decode_index_analytics_json_with_endpoint, decode_indexes_json_with_endpoint,
+    decode_markets_json_with_endpoint, decode_orderbook_json_with_endpoint,
     decode_secstats_json_with_endpoint, decode_securities_json_with_endpoint,
     decode_security_boards_json_with_endpoint, decode_trades_json_with_endpoint,
-    decode_turnovers_json_with_endpoint,
+    decode_turnovers_json_with_endpoint, raw_table_rows_json,
 };
 #[cfg(feature = "news")]
-use super::payload::{decode_events_json_with_endpoint, decode_sitenews_json_with_endpoint};
+use super::decode::{decode_events_json_with_endpoint, decode_sitenews_json_with_endpoint};
 #[cfg(feature = "history")]
-use super::payload::{decode_history_dates_json_with_endpoint, decode_history_json_with_endpoint};
+use super::decode::{decode_history_dates_json_with_endpoint, decode_history_json_with_endpoint};
+use super::payload::{decode_board_security_snapshots_json_with_endpoint, parse_json};
 use super::{IssEndpoint, IssRequestOptions, IssToggle, MoexError, RawIssResponse};
 use super::{RateLimit, RateLimiter};
 
@@ -56,9 +56,9 @@ mod pagination;
 mod raw;
 mod request;
 mod scopes;
+mod tables;
 mod transport;
 
-use pagination::PaginationTracker;
 use request::*;
 
 pub use builders::*;
@@ -67,8 +67,10 @@ pub use raw::*;
 pub use scopes::*;
 pub use transport::*;
 
-#[cfg(feature = "history")]
+#[cfg(all(test, feature = "blocking", feature = "history"))]
 pub(super) use request::append_history_query_to_url;
-pub(super) use request::{append_candle_query_to_url, append_pagination_to_url};
 #[cfg(all(test, feature = "blocking"))]
-pub(super) use request::{looks_like_json_payload, normalize_raw_endpoint_path, truncate_prefix};
+pub(super) use request::{
+    append_candle_query_to_url, append_pagination_to_url, looks_like_json_payload,
+    normalize_raw_endpoint_path, truncate_prefix,
+};

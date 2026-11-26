@@ -58,3 +58,7 @@ pub(super) fn optional_non_negative<E>(
         .map(|raw| u64::try_from(raw).map_err(|_| error(raw)))
         .transpose()
 }
+
+pub(super) fn inverted_range<T: Ord>(from: Option<T>, till: Option<T>) -> Option<(T, T)> {
+    from.zip(till).filter(|(from, till)| from > till)
+}

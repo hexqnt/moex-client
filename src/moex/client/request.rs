@@ -1,8 +1,24 @@
+use std::borrow::Cow;
+
 use super::*;
+
+pub(super) struct TableRequest {
+    pub(super) path: Cow<'static, str>,
+    pub(super) selection: TableSelection,
+}
+
+impl From<IssEndpoint<'_>> for TableRequest {
+    fn from(endpoint: IssEndpoint<'_>) -> Self {
+        Self {
+            path: endpoint.request_path(),
+            selection: endpoint.table_selection(),
+        }
+    }
+}
 
 pub(in crate::moex) fn normalize_raw_endpoint_path(
     path: Option<&str>,
-) -> Result<Box<str>, MoexError> {
+) -> Result<Cow<'_, str>, MoexError> {
     let raw = path.ok_or(MoexError::MissingRawPath)?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -32,30 +48,26 @@ pub(in crate::moex) fn normalize_raw_endpoint_path(
         });
     }
 
-    if endpoint.ends_with(".json") {
-        return Ok(endpoint.to_owned().into_boxed_str());
+    const SUFFIX: &str = ".json";
+    if endpoint.ends_with(SUFFIX) {
+        return Ok(Cow::Borrowed(endpoint));
     }
 
-    let mut normalized = endpoint.to_owned();
-    normalized.push_str(".json");
-    Ok(normalized.into_boxed_str())
+    Ok(Cow::Owned([endpoint, SUFFIX].concat()))
 }
 
 pub(in crate::moex) fn append_candle_query_to_url(
     endpoint_url: &mut Url,
     candle_query: CandleQuery,
 ) {
-    let mut query_pairs = endpoint_url.query_pairs_mut();
-    if let Some(from) = candle_query.from() {
-        let from = from.format("%Y-%m-%d %H:%M:%S").to_string();
-        query_pairs.append_pair(FROM_PARAM, &from);
-    }
-    if let Some(till) = candle_query.till() {
-        let till = till.format("%Y-%m-%d %H:%M:%S").to_string();
-        query_pairs.append_pair(TILL_PARAM, &till);
-    }
+    let mut pairs = endpoint_url.query_pairs_mut();
+    pairs.extend_pairs(formatted_date_bounds(
+        candle_query.from(),
+        candle_query.till(),
+        |date| date.format("%Y-%m-%d %H:%M:%S").to_string(),
+    ));
     if let Some(interval) = candle_query.interval() {
-        query_pairs.append_pair(INTERVAL_PARAM, interval.as_str());
+        pairs.append_pair(INTERVAL_PARAM, interval.as_str());
     }
 }
 
@@ -64,15 +76,23 @@ pub(in crate::moex) fn append_history_query_to_url(
     endpoint_url: &mut Url,
     history_query: HistoryQuery,
 ) {
-    let mut query_pairs = endpoint_url.query_pairs_mut();
-    if let Some(from) = history_query.from() {
-        let from = from.format("%Y-%m-%d").to_string();
-        query_pairs.append_pair(FROM_PARAM, &from);
-    }
-    if let Some(till) = history_query.till() {
-        let till = till.format("%Y-%m-%d").to_string();
-        query_pairs.append_pair(TILL_PARAM, &till);
-    }
+    endpoint_url
+        .query_pairs_mut()
+        .extend_pairs(formatted_date_bounds(
+            history_query.from(),
+            history_query.till(),
+            |date| date.format("%Y-%m-%d").to_string(),
+        ));
+}
+
+fn formatted_date_bounds<T>(
+    from: Option<T>,
+    till: Option<T>,
+    format: impl Fn(T) -> String,
+) -> impl Iterator<Item = (&'static str, String)> {
+    [(FROM_PARAM, from), (TILL_PARAM, till)]
+        .into_iter()
+        .filter_map(move |(key, value)| value.map(|value| (key, format(value))))
 }
 
 pub(in crate::moex) fn append_pagination_to_url(endpoint_url: &mut Url, pagination: Pagination) {
@@ -132,24 +152,24 @@ pub(super) fn table_url(
 ) -> Result<Url, MoexError> {
     let mut url = endpoint_url(base_url, endpoint)?;
     url.query_pairs_mut()
-        .append_pair(ISS_META_PARAM, metadata_value(metadata))
+        .append_pair(ISS_META_PARAM, IssToggle::from(metadata).as_query_value())
         .extend_pairs(table.parameters().iter().copied());
     Ok(url)
 }
 
-pub(super) fn build_raw_request(
+pub(super) fn build_raw_request<'a>(
     base_url: &Url,
     metadata: bool,
-    path: Option<&str>,
+    path: Option<&'a str>,
     query: &[(Box<str>, Box<str>)],
-) -> Result<(Box<str>, Url), MoexError> {
+) -> Result<(Cow<'a, str>, Url), MoexError> {
     let endpoint = normalize_raw_endpoint_path(path)?;
     let mut url = endpoint_url(base_url, &endpoint)?;
     let has_meta = query.iter().any(|(key, _)| key.as_ref() == ISS_META_PARAM);
     {
         let mut pairs = url.query_pairs_mut();
         if !has_meta {
-            pairs.append_pair(ISS_META_PARAM, metadata_value(metadata));
+            pairs.append_pair(ISS_META_PARAM, IssToggle::from(metadata).as_query_value());
         }
         pairs.extend_pairs(
             query

@@ -1,7 +1,6 @@
 use super::*;
 
 pub(super) struct PaginationTracker<K> {
-    endpoint: Box<str>,
     page_limit: NonZeroU32,
     start: u32,
     first_key_on_previous_page: Option<K>,
@@ -9,9 +8,8 @@ pub(super) struct PaginationTracker<K> {
 }
 
 impl<K> PaginationTracker<K> {
-    pub(super) fn new(endpoint: impl Into<String>, page_limit: NonZeroU32) -> Self {
+    pub(super) fn new(page_limit: NonZeroU32) -> Self {
         Self {
-            endpoint: endpoint.into().into_boxed_str(),
             page_limit,
             start: 0,
             first_key_on_previous_page: None,
@@ -33,6 +31,7 @@ impl<K> PaginationTracker<K> {
 impl<K: Eq> PaginationTracker<K> {
     pub(super) fn accept_page<T>(
         &mut self,
+        endpoint: &str,
         page: Vec<T>,
         first_key_of: impl FnOnce(&T) -> K,
     ) -> Result<Option<Vec<T>>, MoexError> {
@@ -45,7 +44,7 @@ impl<K: Eq> PaginationTracker<K> {
         let first_key = first_key_of(first);
         if self.first_key_on_previous_page.as_ref() == Some(&first_key) {
             return Err(MoexError::PaginationStuck {
-                endpoint: self.endpoint.clone(),
+                endpoint: endpoint.into(),
                 start: self.start,
                 limit: page_limit,
             });
@@ -58,7 +57,7 @@ impl<K: Eq> PaginationTracker<K> {
         } else {
             self.start = self.start.checked_add(page_limit).ok_or_else(|| {
                 MoexError::PaginationOverflow {
-                    endpoint: self.endpoint.clone(),
+                    endpoint: endpoint.into(),
                     start: self.start,
                     limit: page_limit,
                 }

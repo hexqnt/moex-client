@@ -22,6 +22,7 @@ mod trading;
 use std::num::NonZeroU32;
 
 pub use candles::{Candle, CandleBorder, CandleInterval, CandleOhlcv, CandleQuery};
+pub(crate) use catalog::SnapshotLast;
 pub use catalog::{Board, Engine, Market, Security, SecurityBoard, SecuritySnapshot};
 pub use history::{HistoryDates, HistoryQuery, HistoryRecord};
 pub use indexes::{Index, IndexAnalytics};

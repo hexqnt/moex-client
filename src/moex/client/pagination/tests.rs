@@ -4,7 +4,7 @@ use crate::moex::tests::immediate;
 use super::*;
 
 fn tracker(limit: u32) -> PaginationTracker<u32> {
-    PaginationTracker::new("test.json", NonZeroU32::new(limit).expect("non-zero limit"))
+    PaginationTracker::new(NonZeroU32::new(limit).expect("non-zero limit"))
 }
 
 #[test]
@@ -16,7 +16,7 @@ fn pagination_yields_full_and_short_pages_and_stops() {
     );
     assert_eq!(
         tracker
-            .accept_page(vec![1, 2], |key| *key)
+            .accept_page("test.json", vec![1, 2], |key| *key)
             .expect("full page"),
         Some(vec![1, 2])
     );
@@ -26,7 +26,7 @@ fn pagination_yields_full_and_short_pages_and_stops() {
     );
     assert_eq!(
         tracker
-            .accept_page(vec![3], |key| *key)
+            .accept_page("test.json", vec![3], |key| *key)
             .expect("short page"),
         Some(vec![3])
     );
@@ -38,7 +38,9 @@ fn pagination_empty_page_finishes_without_extracting_a_key() {
     let mut tracker = tracker(2);
     assert_eq!(
         tracker
-            .accept_page(Vec::<u32>::new(), |_| panic!("empty page has no key"))
+            .accept_page("test.json", Vec::<u32>::new(), |_| panic!(
+                "empty page has no key"
+            ))
             .expect("empty page"),
         None
     );
@@ -49,10 +51,10 @@ fn pagination_empty_page_finishes_without_extracting_a_key() {
 fn pagination_rejects_repeated_first_key_without_advancing() {
     let mut tracker = tracker(2);
     tracker
-        .accept_page(vec![1, 2], |key| *key)
+        .accept_page("test.json", vec![1, 2], |key| *key)
         .expect("first page");
     let error = tracker
-        .accept_page(vec![1, 3], |key| *key)
+        .accept_page("test.json", vec![1, 3], |key| *key)
         .expect_err("repeated first key");
     assert!(
         matches!(error, MoexError::PaginationStuck { endpoint, start: 2, limit: 2 } if endpoint.as_ref() == "test.json")
@@ -63,7 +65,7 @@ fn pagination_rejects_repeated_first_key_without_advancing() {
     );
     assert_eq!(
         tracker
-            .accept_page(vec![3], |key| *key)
+            .accept_page("test.json", vec![3], |key| *key)
             .expect("replacement page"),
         Some(vec![3])
     );
@@ -73,10 +75,10 @@ fn pagination_rejects_repeated_first_key_without_advancing() {
 fn pagination_repeated_key_is_rejected_even_on_a_short_page() {
     let mut tracker = tracker(2);
     tracker
-        .accept_page(vec![1, 2], |key| *key)
+        .accept_page("test.json", vec![1, 2], |key| *key)
         .expect("first page");
     assert!(matches!(
-        tracker.accept_page(vec![1], |key| *key),
+        tracker.accept_page("test.json", vec![1], |key| *key),
         Err(MoexError::PaginationStuck {
             start: 2,
             limit: 2,
@@ -89,7 +91,7 @@ fn pagination_repeated_key_is_rejected_even_on_a_short_page() {
     );
     assert_eq!(
         tracker
-            .accept_page(vec![3], |key| *key)
+            .accept_page("test.json", vec![3], |key| *key)
             .expect("replacement page"),
         Some(vec![3])
     );
@@ -101,7 +103,7 @@ fn pagination_oversized_page_advances_by_requested_limit() {
     let mut tracker = tracker(2);
     assert_eq!(
         tracker
-            .accept_page(vec![1, 2, 3], |key| *key)
+            .accept_page("test.json", vec![1, 2, 3], |key| *key)
             .expect("oversized page"),
         Some(vec![1, 2, 3])
     );
@@ -116,7 +118,7 @@ fn pagination_reports_overflow_instead_of_wrapping() {
     let mut tracker = tracker(2);
     tracker.start = u32::MAX - 1;
     let error = tracker
-        .accept_page(vec![1, 2], |key| *key)
+        .accept_page("test.json", vec![1, 2], |key| *key)
         .expect_err("overflow");
     assert!(
         matches!(error, MoexError::PaginationOverflow { endpoint, start, limit: 2 } if endpoint.as_ref() == "test.json" && start == u32::MAX - 1)
@@ -126,7 +128,7 @@ fn pagination_reports_overflow_instead_of_wrapping() {
         Some(u32::MAX - 1)
     );
     assert!(matches!(
-        tracker.accept_page(vec![1, 2], |key| *key),
+        tracker.accept_page("test.json", vec![1, 2], |key| *key),
         Err(MoexError::PaginationStuck { start, limit: 2, .. }) if start == u32::MAX - 1
     ));
 }

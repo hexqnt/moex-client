@@ -270,7 +270,7 @@ fn table_selections_preserve_all_wire_parameters() {
                 ),
             ],
         ),
-        (MetadataOnly, &[]),
+        (CandleBorders, &[]),
         #[cfg(feature = "news")]
         (
             SiteNews,

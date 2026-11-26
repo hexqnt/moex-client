@@ -3,7 +3,7 @@
 use chrono::NaiveDate;
 
 use super::super::errors::{ParseIndexAnalyticsError, ParseIndexError};
-use super::super::helpers::non_empty_text;
+use super::super::helpers::{inverted_range, non_empty_text};
 use super::super::identifiers::{IndexId, SecId};
 use super::super::wire::IndexAnalyticsRow;
 
@@ -26,9 +26,7 @@ impl Index {
     ) -> Result<Self, ParseIndexError> {
         let id = IndexId::try_from(id)?;
         let short_name = non_empty_text(short_name, ParseIndexError::EmptyShortName)?;
-        if let (Some(from_date), Some(till_date)) = (from, till)
-            && from_date > till_date
-        {
+        if let Some((from_date, till_date)) = inverted_range(from, till) {
             return Err(ParseIndexError::InvalidDateRange {
                 from: from_date,
                 till: till_date,

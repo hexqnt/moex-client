@@ -1,11 +1,13 @@
 //! Централизованные константы wire-слоя ISS и шаблоны endpoint-ов.
 
 #[cfg(any(feature = "async", feature = "blocking"))]
+mod params;
 mod query;
 
 use crate::models::{BoardId, EngineName, IndexId, MarketName, SecId};
 
 #[cfg(any(feature = "async", feature = "blocking"))]
+pub(super) use params::*;
 pub(super) use query::*;
 
 #[cfg(any(feature = "async", feature = "blocking"))]
@@ -75,9 +77,4 @@ endpoints! {
         "engines/{engine}/markets/{market}/boards/{board}/securities/{security}/candles.json";
     trades_endpoint(engine: EngineName, market: MarketName, board: BoardId, security: SecId) => TRADES_ENDPOINT_TEMPLATE =
         "engines/{engine}/markets/{market}/boards/{board}/securities/{security}/trades.json";
-}
-
-#[cfg(any(feature = "async", feature = "blocking"))]
-pub(super) fn metadata_value(metadata: bool) -> &'static str {
-    super::request::IssToggle::from(metadata).as_query_value()
 }

@@ -95,10 +95,7 @@ impl RateLimit {
     ///
     /// Интервал округляется вверх до целого числа наносекунд.
     pub fn per_second(requests_per_second: NonZeroU32) -> Self {
-        let per_second_nanos: u128 = 1_000_000_000;
-        let requests = u128::from(requests_per_second.get());
-        let nanos = per_second_nanos.div_ceil(requests);
-        let nanos = u64::try_from(nanos).unwrap_or(u64::MAX);
+        let nanos = 1_000_000_000_u64.div_ceil(u64::from(requests_per_second.get()));
         Self::every(Duration::from_nanos(nanos))
     }
 
